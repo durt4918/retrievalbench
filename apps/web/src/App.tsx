@@ -7,12 +7,14 @@ import {
   fetchLeaderboard,
   fetchOptimizationHistory,
   fetchPresets,
+  fetchRealSummary,
 } from './api/client';
 import { ArenaLeaderboard } from './components/ArenaLeaderboard';
 import { AutopsyExplorer, type AutopsyFilterMode } from './components/AutopsyExplorer';
 import { CategoryHeatmap } from './components/CategoryHeatmap';
-import { KpiBar } from './components/KpiBar';
+import { KpiBar, SyntheticKpis } from './components/KpiBar';
 import { OptimizationCurve } from './components/OptimizationCurve';
+import { PublicResults, type RealSummary } from './components/PublicResults';
 import { QueryLab, type QueryLabInspectRequest } from './components/QueryLab';
 import type {
   AutopsySummary,
@@ -32,6 +34,7 @@ export function App() {
   const [optimizationHistory, setOptimizationHistory] = useState<OptimizationHistory | null>(null);
   const [autopsy, setAutopsy] = useState<AutopsySummary | null>(null);
   const [presets, setPresets] = useState<GoldenQuery[]>([]);
+  const [realSummary, setRealSummary] = useState<RealSummary | null>(null);
 
   const [initialLoading, setInitialLoading] = useState<boolean>(true);
   const [autopsyLoading, setAutopsyLoading] = useState<boolean>(true);
@@ -45,13 +48,15 @@ export function App() {
     setInitialLoading(true);
     setLoadError(null);
     try {
-      const [h, lb, cs, opt, pr] = await Promise.all([
+      const [h, lb, cs, opt, pr, real] = await Promise.all([
         fetchHealth(signal),
         fetchLeaderboard(signal),
         fetchCorpusStats(signal),
         fetchOptimizationHistory(signal),
         fetchPresets(signal),
+        fetchRealSummary(signal),
       ]);
+      setRealSummary(real);
       setHealth(h);
       setLeaderboard(lb);
       setCorpusStats(cs);
@@ -141,6 +146,28 @@ export function App() {
             </button>
           </div>
         )}
+
+        {/* Section 1: Results on public data (the headline) */}
+        <PublicResults summary={realSummary} loading={initialLoading} />
+
+        {/* Synthetic stress-test divider */}
+        <div id="stress-test" className="pt-6 border-t border-white/[0.08] space-y-1.5 max-w-3xl">
+          <div className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#F59E0B]">
+            Synthetic stress test · self-generated corpus
+          </div>
+          <h2 className="text-lg font-semibold tracking-tight text-[#F4F4F5]">
+            Failure-mode lab on 120 generated docs
+          </h2>
+          <p className="text-sm leading-relaxed text-[#A1A1AA]">
+            Everything below runs on a corpus and query set produced by this repo&apos;s own
+            generator, and the engine config was tuned on those same queries. Use it to probe
+            specific failure modes (split tables, stale versions, multi-hop links), not as a
+            measure of real-world quality. &ldquo;Fact coverage&rdquo; counts required fact strings
+            found in the retrieved text. No answer is generated.
+          </p>
+        </div>
+
+        <SyntheticKpis leaderboard={leaderboard} loading={initialLoading} />
 
         {/* Section 2: 5-Engine Arena Leaderboard + 5x6 Category Heatmap */}
         <section id="arena" className="grid grid-cols-1 gap-5">

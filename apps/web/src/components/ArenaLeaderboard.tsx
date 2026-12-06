@@ -35,7 +35,7 @@ const COLUMNS: ColumnDef[] = [
   },
   {
     key: 'faithfulness',
-    label: 'Faithfulness',
+    label: 'Fact coverage',
     format: (m) => `${(m.faithfulness * 100).toFixed(1)}%`,
   },
   {
@@ -95,7 +95,7 @@ export function ArenaLeaderboard({ engines, topEngineId, loading }: ArenaLeaderb
             5-Engine Arena Leaderboard
           </h2>
           <p className="text-xs text-[#71717A]">
-            Full 300-query evaluation across IR relevance, faithfulness, latency, and cost.
+            Full 300-query evaluation across IR relevance, fact coverage, latency, and cost.
           </p>
         </div>
         <span className="text-[11px] text-[#71717A] tabular-nums">

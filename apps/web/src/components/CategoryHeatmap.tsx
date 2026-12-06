@@ -234,7 +234,7 @@ export function CategoryHeatmap({ engines, loading }: CategoryHeatmapProps) {
                     </strong>
                   </span>
                   <span>
-                    Faithfulness:{' '}
+                    Fact coverage:{' '}
                     <strong className="text-[#10B981]">
                       {(hovered.metric.faithfulness * 100).toFixed(1)}%
                     </strong>
@@ -243,7 +243,7 @@ export function CategoryHeatmap({ engines, loading }: CategoryHeatmapProps) {
               </>
             ) : (
               <span className="text-[#71717A]">
-                Hover any heatmap cell to inspect MRR@10, nDCG@10, and category faithfulness.
+                Hover any heatmap cell to inspect MRR@10, nDCG@10, and category fact coverage.
               </span>
             )}
           </div>

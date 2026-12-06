@@ -9,9 +9,8 @@ interface KpiBarProps {
   loading: boolean;
 }
 
-export function KpiBar({ health, leaderboard, corpusStats, loading }: KpiBarProps) {
+export function KpiBar({ health, leaderboard, corpusStats }: KpiBarProps) {
   const isLive = health?.mode === 'live';
-  const kpis = leaderboard?.kpis;
 
   const totalDocs = corpusStats?.total_documents ?? health?.corpus_docs;
   const totalQueries = corpusStats?.total_queries ?? health?.golden_queries;
@@ -37,7 +36,7 @@ export function KpiBar({ health, leaderboard, corpusStats, loading }: KpiBarProp
                 )}
               </div>
               <p className="text-xs text-[#71717A] truncate">
-                5-Engine RAG Architecture Arena &amp; Automated Failure-Mode Autopsy Lab
+                RAG retrieval benchmark on public data, plus a synthetic failure-mode lab
               </p>
             </div>
           </div>
@@ -46,10 +45,16 @@ export function KpiBar({ health, leaderboard, corpusStats, loading }: KpiBarProp
             {/* Section jump links */}
             <nav className="hidden xl:flex items-center gap-1 mr-2 text-xs text-[#A1A1AA]">
               <a
-                href="#arena"
+                href="#public-data"
                 className="px-2.5 py-1 rounded-md hover:bg-[#18181B] hover:text-[#F4F4F5] transition-colors"
               >
-                Arena
+                Public data
+              </a>
+              <a
+                href="#stress-test"
+                className="px-2.5 py-1 rounded-md hover:bg-[#18181B] hover:text-[#F4F4F5] transition-colors"
+              >
+                Stress test
               </a>
               <a
                 href="#query-lab"
@@ -76,7 +81,7 @@ export function KpiBar({ health, leaderboard, corpusStats, loading }: KpiBarProp
               <Database className="w-3.5 h-3.5 text-[#38BDF8]" strokeWidth={1.6} />
               {totalDocs !== undefined && totalQueries !== undefined ? (
                 <span>
-                  {totalDocs} Docs · {totalQueries} Queries
+                  Synthetic: {totalDocs} docs · {totalQueries} queries
                 </span>
               ) : (
                 <span className="text-[#71717A]">Loading corpus…</span>
@@ -107,57 +112,6 @@ export function KpiBar({ health, leaderboard, corpusStats, loading }: KpiBarProp
           </div>
         </div>
 
-        {/* Single-Row 5-KPI Bar */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          <KpiCard
-            label="Top Recall@5"
-            value={kpis ? `${(kpis.top_recall_at_5 * 100).toFixed(1)}%` : null}
-            sub={kpis ? ENGINE_LABELS[kpis.top_engine_id] : 'Awaiting leaderboard'}
-            icon={<Activity className="w-3.5 h-3.5 text-[#38BDF8]" strokeWidth={1.6} />}
-            accent="sky"
-            loading={loading}
-          />
-          <KpiCard
-            label="Faithfulness Lift vs. Naive"
-            value={
-              kpis
-                ? `${kpis.faithfulness_lift_vs_naive_pp >= 0 ? '+' : ''}${kpis.faithfulness_lift_vs_naive_pp.toFixed(1)} pp`
-                : null
-            }
-            sub="Max engine vs. naive_dense"
-            icon={<Sparkles className="w-3.5 h-3.5 text-[#10B981]" strokeWidth={1.6} />}
-            accent={kpis && kpis.faithfulness_lift_vs_naive_pp >= 0 ? 'emerald' : 'rose'}
-            loading={loading}
-          />
-          <KpiCard
-            label="Multi-Hop Gain"
-            value={
-              kpis
-                ? `${kpis.multi_hop_gain_pp >= 0 ? '+' : ''}${kpis.multi_hop_gain_pp.toFixed(1)} pp`
-                : null
-            }
-            sub="graph_hybrid vs. naive_dense"
-            icon={<Activity className="w-3.5 h-3.5 text-[#6366F1]" strokeWidth={1.6} />}
-            accent={kpis && kpis.multi_hop_gain_pp >= 0 ? 'indigo' : 'rose'}
-            loading={loading}
-          />
-          <KpiCard
-            label="Abstention Precision"
-            value={kpis ? `${(kpis.abstention_precision * 100).toFixed(1)}%` : null}
-            sub="rerank_corrective CRAG gate"
-            icon={<ShieldCheck className="w-3.5 h-3.5 text-[#10B981]" strokeWidth={1.6} />}
-            accent="emerald"
-            loading={loading}
-          />
-          <KpiCard
-            label="p95 Retrieval Latency"
-            value={kpis ? `${kpis.p95_retrieval_latency_ms.toFixed(1)} ms` : null}
-            sub={kpis ? `Top engine (${kpis.top_engine_id})` : 'Offline CPU index'}
-            icon={<Zap className="w-3.5 h-3.5 text-[#38BDF8]" strokeWidth={1.6} />}
-            accent="neutral"
-            loading={loading}
-          />
-        </div>
       </div>
     </header>
   );
@@ -203,5 +157,67 @@ function KpiCard({ label, value, sub, icon, accent, loading }: KpiCardProps) {
       )}
       <div className="text-[11px] text-[#71717A] truncate">{sub}</div>
     </div>
+  );
+}
+
+interface SyntheticKpisProps {
+  leaderboard: LeaderboardResponse | null;
+  loading: boolean;
+}
+
+/** Headline numbers from the self-generated stress test (shown inside that section only). */
+export function SyntheticKpis({ leaderboard, loading }: SyntheticKpisProps) {
+  const kpis = leaderboard?.kpis;
+  return (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <KpiCard
+            label="Top Recall@5"
+            value={kpis ? `${(kpis.top_recall_at_5 * 100).toFixed(1)}%` : null}
+            sub={kpis ? ENGINE_LABELS[kpis.top_engine_id] : 'Awaiting leaderboard'}
+            icon={<Activity className="w-3.5 h-3.5 text-[#38BDF8]" strokeWidth={1.6} />}
+            accent="sky"
+            loading={loading}
+          />
+          <KpiCard
+            label="Fact-Coverage Lift vs. Naive"
+            value={
+              kpis
+                ? `${kpis.faithfulness_lift_vs_naive_pp >= 0 ? '+' : ''}${kpis.faithfulness_lift_vs_naive_pp.toFixed(1)} pp`
+                : null
+            }
+            sub="Max engine vs. naive_dense"
+            icon={<Sparkles className="w-3.5 h-3.5 text-[#10B981]" strokeWidth={1.6} />}
+            accent={kpis && kpis.faithfulness_lift_vs_naive_pp >= 0 ? 'emerald' : 'rose'}
+            loading={loading}
+          />
+          <KpiCard
+            label="Multi-Hop Gain"
+            value={
+              kpis
+                ? `${kpis.multi_hop_gain_pp >= 0 ? '+' : ''}${kpis.multi_hop_gain_pp.toFixed(1)} pp`
+                : null
+            }
+            sub="graph_hybrid vs. naive_dense"
+            icon={<Activity className="w-3.5 h-3.5 text-[#6366F1]" strokeWidth={1.6} />}
+            accent={kpis && kpis.multi_hop_gain_pp >= 0 ? 'indigo' : 'rose'}
+            loading={loading}
+          />
+          <KpiCard
+            label="Abstention Precision"
+            value={kpis ? `${(kpis.abstention_precision * 100).toFixed(1)}%` : null}
+            sub="rerank_corrective CRAG gate"
+            icon={<ShieldCheck className="w-3.5 h-3.5 text-[#10B981]" strokeWidth={1.6} />}
+            accent="emerald"
+            loading={loading}
+          />
+          <KpiCard
+            label="p95 Retrieval Latency"
+            value={kpis ? `${kpis.p95_retrieval_latency_ms.toFixed(1)} ms` : null}
+            sub={kpis ? `Top engine (${kpis.top_engine_id})` : 'Offline CPU index'}
+            icon={<Zap className="w-3.5 h-3.5 text-[#38BDF8]" strokeWidth={1.6} />}
+            accent="neutral"
+            loading={loading}
+          />
+        </div>
   );
 }
