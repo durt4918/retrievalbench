@@ -82,7 +82,7 @@ Generated from the verified `v4` 5-engine × 300-query (`1,500` total evaluation
 
 ---
 
-## 3. Honest All-Engine Failures (`15 / 300` Queries)
+## 3. All-Engine Failures (`15 / 300` Queries)
 
 Even with `v4` calibration, `15` queries failed across all 5 engines. Two distinct root causes explain every all-engine failure:
 

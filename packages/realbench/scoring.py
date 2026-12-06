@@ -46,7 +46,7 @@ def both_gold_at_k(ds: RetrievalDataset, run: Run, k: int) -> float:
     """Multi-hop success rate: share of questions with BOTH gold paragraphs in the top k.
 
     Plain recall gives half credit for finding one of two paragraphs. A multi-hop
-    question is unanswerable with only one, so this is the stricter, more honest number.
+    question is unanswerable with only one, so this is the stricter number.
     """
     hits = 0
     for qid, gold in ds.qrels.items():
