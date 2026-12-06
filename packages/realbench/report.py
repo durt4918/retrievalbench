@@ -27,7 +27,8 @@ LABEL = {
 
 
 def _load() -> dict[str, dict]:
-    return {n: json.loads((ART / f"{n}.json").read_text()) for n in ORDER if (ART / f"{n}.json").exists()}
+    paths = {n: ART / f"{n}.json" for n in ORDER}
+    return {n: json.loads(p.read_text()) for n, p in paths.items() if p.exists()}
 
 
 def ndcg_table(results: dict[str, dict]) -> str:
@@ -86,7 +87,8 @@ def qa_table() -> str:
     ]
     for name, r in qa["systems"].items():
         label = "Gold paragraphs (ceiling)" if name == "oracle_gold" else LABEL.get(name, name)
-        lines.append(f"| {label} | {r['exact_match']:.3f} | {r['f1']:.3f} | {r['answered_unknown']} |")
+        em, f1, unk = r["exact_match"], r["f1"], r["answered_unknown"]
+        lines.append(f"| {label} | {em:.3f} | {f1:.3f} | {unk} |")
     return "\n".join(lines)
 
 
