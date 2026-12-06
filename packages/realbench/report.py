@@ -73,35 +73,31 @@ def detail_table(res: dict, extra: list[str] | None = None) -> str:
     return "\n".join(lines)
 
 
-def qa_table() -> str:
-    path = ART / "hotpotqa_qa.json"
-    if not path.exists():
-        return "_(QA results not generated yet)_"
-    qa = json.loads(path.read_text())
-    lines = [
-        f"Reader: `{qa['reader_model']}` ({qa['reader_served_by']}), {qa['questions']} questions, "
-        f"top {qa['top_k_passages']} passages, temperature 0.",
-        "",
-        "| Retrieval feeding the reader | Exact match | F1 | Answered \"unknown\" |",
-        "| :--- | ---: | ---: | ---: |",
-    ]
-    for name, r in qa["systems"].items():
-        label = "Gold paragraphs (ceiling)" if name == "oracle_gold" else LABEL.get(name, name)
-        em, f1, unk = r["exact_match"], r["f1"], r["answered_unknown"]
-        lines.append(f"| {label} | {em:.3f} | {f1:.3f} | {unk} |")
-    return "\n".join(lines)
+README = Path(__file__).resolve().parents[2] / "README.md"
+START, END = "<!-- realbench:start -->", "<!-- realbench:end -->"
+
+
+def render() -> str:
+    results = _load()
+    parts = ["### nDCG@10 across datasets\n", ndcg_table(results)]
+    for n, res in results.items():
+        extra = ["both_gold_in_top2", "both_gold_in_top10"] if n == "hotpotqa" else None
+        parts.append(f"\n### {n} ({res['num_docs']:,} docs, {res['num_queries']} queries)\n")
+        parts.append(detail_table(res, extra))
+    return "\n".join(parts)
 
 
 def main() -> None:
-    results = _load()
-    print("### nDCG@10 across datasets\n")
-    print(ndcg_table(results))
-    for n, res in results.items():
-        extra = ["both_gold_in_top2", "both_gold_in_top10"] if n == "hotpotqa" else None
-        print(f"\n### {n} ({res['num_docs']:,} docs, {res['num_queries']} queries)\n")
-        print(detail_table(res, extra))
-    print("\n### HotpotQA end-to-end answers\n")
-    print(qa_table())
+    import sys
+
+    text = render()
+    if "--write-readme" in sys.argv:
+        readme = README.read_text(encoding="utf-8")
+        a, b = readme.index(START) + len(START), readme.index(END)
+        README.write_text(readme[:a] + "\n" + text + "\n" + readme[b:], encoding="utf-8")
+        print(f"updated {README.name}")
+    else:
+        print(text)
 
 
 if __name__ == "__main__":
