@@ -61,7 +61,8 @@ and explain why. Hint: what was it trained on?*
 >
 
 ### `repo_engines.py`
-Wraps each public doc as a single-passage `Document` with neutral metadata (`version="v1"`,
+Wraps each public doc (title + text, the same string the baselines index) as a
+single-passage `Document` with neutral metadata (`version="v1"`,
 `status=active`, `service="public"`), builds the repo's own engines with the default v4
 config, and maps chunk hits back to doc IDs (best rank wins). Sanity check: querying with the
 first 200 characters of a doc retrieves that doc in the top 5 for 50/50 sampled SciFact docs,
@@ -78,7 +79,8 @@ custom metric is HotpotQA **both-gold@k**: the share of questions with both gold
 in the top k. Plain recall gives half credit for one paragraph, but a two-hop question can't be
 answered from half the evidence.
 
-Harness check: dense SciFact nDCG@10 = **0.7127** vs **0.7128** on the bge-small model card.
+Harness check: dense nDCG@10 = **0.7127 / 0.3430 / 0.4035** (SciFact / NFCorpus / FiQA)
+vs **0.7128 / 0.3431 / 0.4034** on the bge-small model card.
 BM25 differs from the BEIR paper (0.686 vs 0.665) because BEIR used Elasticsearch's
 analyzer and multi-field scoring, and we use bm25s with a Snowball stemmer.
 
@@ -98,7 +100,7 @@ with metrics, timings, library versions, the dataset checksum, the git SHA and p
 | `rerank_corrective` | Hand-weighted feature reranker (symbol match, version freshness, heading overlap, proximity) + abstention gate | `rerank_corrective.py` |
 | `graph_hybrid` | Regex-extracted entity graph (services, error codes, configs), 2-hop BFS boost | `graph_hybrid.py` |
 
-Your notes: *`naive_dense` finds a doc from its own text 50/50 times but scores ~0.05
+Your notes: *`naive_dense` finds a doc from its own text 50/50 times but scores ~0.09
 nDCG@10 on SciFact. What does 128-d LSA fail to capture that bge-small does?*
 
 >

@@ -2,11 +2,11 @@
 
 **A RAG retrieval benchmark on public data, plus a synthetic failure-mode lab.**
 
-RetrievalBench started as five hand-built retrieval engines evaluated on a corpus this repo generates itself. On that synthetic set they looked excellent (85.8% Recall@5, 97% multi-hop recall). Then I ran the same engines on public benchmarks with human relevance labels, next to standard baselines. **They lost to plain BM25 on every dataset.** The multi-hop "graph" engine found both gold paragraphs for only 23% of real HotpotQA questions, against 82% for an off-the-shelf embedding model.
+RetrievalBench started as five hand-built retrieval engines evaluated on a corpus this repo generates itself. On that synthetic set they looked excellent (85.8% Recall@5, 97% multi-hop recall). Run on public benchmarks with human relevance labels, next to standard baselines, the same engines tell a different story. **They lost to plain BM25 on every public dataset they were run on.** The multi-hop "graph" engine found both gold paragraphs for only 23% of real HotpotQA questions, against 82% for an off-the-shelf embedding model.
 
 This repo now reports both, so the gap is visible:
 
-1. **[Results on public data](#results-on-public-data)**: BEIR SciFact, NFCorpus, FiQA-2018 and a pooled HotpotQA set, scored with `pytrec_eval`. The harness reproduces published scores (bge-small SciFact nDCG@10 **0.7127** vs **0.7128** on the model card), so the numbers can be compared with the literature.
+1. **[Results on public data](#results-on-public-data)**: BEIR SciFact, NFCorpus, FiQA-2018 and a pooled HotpotQA set, scored with `pytrec_eval`. The harness reproduces published scores: bge-small nDCG@10 is **0.7127 / 0.3430 / 0.4035** on SciFact / NFCorpus / FiQA vs **0.7128 / 0.3431 / 0.4034** on its model card, so the numbers can be compared with the literature.
 2. **[Synthetic stress test](#synthetic-stress-test-v4-5--300--1500-evaluations)**: the original 120-doc generated corpus. It's useful for probing specific failure modes, but it's tuned on itself, so it says little about real quality.
 
 The dashboard (`$0` Replay Mode, single `<512 MB` container) shows both, public data first.
@@ -24,13 +24,13 @@ The dashboard (`$0` Replay Mode, single `<512 MB` container) shows both, public 
 
 Code is in [`packages/realbench/`](packages/realbench/), artifacts in [`evals/artifacts/real/`](evals/artifacts/real/), and module-by-module notes in [`DESIGN.md`](DESIGN.md).
 
-**What I found:**
-- **The repo's engines don't generalize.** The best one (`rerank_corrective`) trails the best baseline by 8.5–31.8 nDCG@10 points depending on the dataset. Its hand-weighted features key on version strings, error codes and service names, which public data doesn't have.
-- **`naive_dense` (128-d TF-IDF/SVD) nearly fails on real queries** (nDCG@10 0.05–0.10), even though it finds a doc from that doc's own text 50/50 times. LSA at 128 dimensions can't bridge vocabulary between a question and its answer.
+**Findings:**
+- **The repo's engines don't generalize.** The best one (`rerank_corrective`) trails the best baseline by 8.4–31.1 nDCG@10 points depending on the dataset. Its hand-weighted features key on version strings, error codes and service names, which public data doesn't have.
+- **`naive_dense` (128-d TF-IDF/SVD) nearly fails on real queries** (nDCG@10 0.085–0.113), even though it finds a doc from that doc's own text 50/50 times. LSA at 128 dimensions can't bridge vocabulary between a question and its answer.
 - **`graph_hybrid` doesn't help multi-hop on real text.** Its graph is built from each document's `service` metadata and symbols like `ERR_*` error codes. Wikipedia paragraphs have neither, so the graph has almost nothing to connect.
 - **A stronger reranker isn't always better.** The MS MARCO cross-encoder *lowers* SciFact nDCG@10 (0.724 → 0.686): it was trained on web search queries, not scientific claims. On HotpotQA it helps slightly.
-- **Hybrid RRF is the most reliable default**: best or within 0.015 of best everywhere.
-- `rerank_corrective` abstains on real, answerable queries (27 on SciFact, 39 on NFCorpus, 51 on HotpotQA). Its abstention threshold was calibrated on the synthetic set.
+- **Hybrid RRF is a strong default, with one exception.** It's best or within 0.014 of best on SciFact, NFCorpus and HotpotQA. On FiQA it trails plain dense retrieval by 0.04, because BM25 is weak on finance forum text (0.251) and fusing it drags the dense ranking down.
+- `rerank_corrective` abstains on real, answerable queries (27 on SciFact, 37 on NFCorpus, 47 on HotpotQA). Its abstention threshold was calibrated on the synthetic set.
 
 Timings are wall-clock on an Apple M1 Pro (MPS), batched, with other jobs running, so treat them as rough.
 
@@ -44,19 +44,19 @@ uv run python -m packages.realbench.report --write-readme
 <!-- realbench:start -->
 ### nDCG@10 across datasets
 
-| System | scifact nDCG@10 | nfcorpus nDCG@10 | hotpotqa nDCG@10 |
-| :--- | ---: | ---: | ---: |
-| BM25 (bm25s) | 0.686 | 0.321 | 0.762 |
-| Dense (bge-small-en-v1.5) | 0.713 | 0.343 | 0.859 |
-| Hybrid RRF (BM25 + dense) | **0.724** | **0.354** | 0.848 |
-| Hybrid → MiniLM cross-encoder | 0.686 | 0.353 | **0.862** |
-| repo `naive_dense` | 0.052 | 0.085 | 0.101 |
-| repo `hybrid_rrf` | 0.432 | 0.256 | 0.375 |
-| repo `contextual_retrieval` | 0.457 | 0.264 | 0.429 |
-| repo `rerank_corrective` | 0.533 | 0.270 | 0.544 |
-| repo `graph_hybrid` | 0.434 | 0.231 | 0.394 |
-| *Published BM25 (BEIR paper)* | *0.665* | *0.325* | – |
-| *Published bge-small (model card)* | *0.713* | *0.343* | – |
+| System | scifact nDCG@10 | nfcorpus nDCG@10 | fiqa nDCG@10 | hotpotqa nDCG@10 |
+| :--- | ---: | ---: | ---: | ---: |
+| BM25 (bm25s) | 0.686 | 0.321 | 0.251 | 0.762 |
+| Dense (bge-small-en-v1.5) | 0.713 | 0.343 | **0.404** | 0.859 |
+| Hybrid RRF (BM25 + dense) | **0.724** | **0.354** | 0.363 | 0.848 |
+| Hybrid → MiniLM cross-encoder | 0.686 | 0.353 | 0.370 | **0.862** |
+| repo `naive_dense` | 0.087 | 0.085 | – | 0.113 |
+| repo `hybrid_rrf` | 0.463 | 0.262 | – | 0.412 |
+| repo `contextual_retrieval` | 0.450 | 0.264 | – | 0.436 |
+| repo `rerank_corrective` | 0.529 | 0.270 | – | 0.550 |
+| repo `graph_hybrid` | 0.430 | 0.229 | – | 0.400 |
+| *Published BM25 (BEIR paper)* | *0.665* | *0.325* | *0.236* | – |
+| *Published bge-small (model card)* | *0.713* | *0.343* | *0.403* | – |
 
 ### scifact (5,183 docs, 300 queries)
 
@@ -66,11 +66,11 @@ uv run python -m packages.realbench.report --write-readme
 | Dense (bge-small-en-v1.5) | 0.713 | 0.836 | 0.942 | 0.687 | 1.5 | – |
 | Hybrid RRF (BM25 + dense) | 0.724 | 0.855 | 0.968 | 0.692 | 2.4 | – |
 | Hybrid → MiniLM cross-encoder | 0.686 | 0.802 | 0.968 | 0.666 | 497.8 | – |
-| repo `naive_dense` | 0.052 | 0.106 | 0.366 | 0.046 | 33.2 | 0 |
-| repo `hybrid_rrf` | 0.432 | 0.611 | 0.895 | 0.398 | 62.1 | 0 |
-| repo `contextual_retrieval` | 0.457 | 0.637 | 0.912 | 0.420 | 58.6 | 0 |
-| repo `rerank_corrective` | 0.533 | 0.702 | 0.751 | 0.489 | 53.1 | 27 |
-| repo `graph_hybrid` | 0.434 | 0.608 | 0.912 | 0.403 | 177.2 | 0 |
+| repo `naive_dense` | 0.087 | 0.144 | 0.401 | 0.080 | 34.4 | 0 |
+| repo `hybrid_rrf` | 0.463 | 0.631 | 0.896 | 0.429 | 62.8 | 0 |
+| repo `contextual_retrieval` | 0.450 | 0.630 | 0.911 | 0.413 | 63.2 | 0 |
+| repo `rerank_corrective` | 0.529 | 0.700 | 0.748 | 0.485 | 58.0 | 27 |
+| repo `graph_hybrid` | 0.430 | 0.609 | 0.911 | 0.396 | 158.4 | 0 |
 
 ### nfcorpus (3,633 docs, 323 queries)
 
@@ -80,11 +80,20 @@ uv run python -m packages.realbench.report --write-readme
 | Dense (bge-small-en-v1.5) | 0.343 | 0.162 | 0.311 | 0.534 | 0.9 | – |
 | Hybrid RRF (BM25 + dense) | 0.354 | 0.167 | 0.306 | 0.567 | 1.6 | – |
 | Hybrid → MiniLM cross-encoder | 0.353 | 0.167 | 0.306 | 0.581 | 480.0 | – |
-| repo `naive_dense` | 0.085 | 0.026 | 0.092 | 0.171 | 16.2 | 0 |
-| repo `hybrid_rrf` | 0.256 | 0.119 | 0.248 | 0.436 | 28.6 | 0 |
-| repo `contextual_retrieval` | 0.264 | 0.127 | 0.264 | 0.448 | 27.8 | 0 |
-| repo `rerank_corrective` | 0.270 | 0.137 | 0.176 | 0.445 | 28.3 | 39 |
-| repo `graph_hybrid` | 0.231 | 0.119 | 0.264 | 0.420 | 107.9 | 0 |
+| repo `naive_dense` | 0.085 | 0.026 | 0.091 | 0.156 | 16.9 | 0 |
+| repo `hybrid_rrf` | 0.262 | 0.124 | 0.256 | 0.446 | 25.6 | 0 |
+| repo `contextual_retrieval` | 0.264 | 0.128 | 0.264 | 0.445 | 25.7 | 0 |
+| repo `rerank_corrective` | 0.270 | 0.135 | 0.177 | 0.448 | 25.4 | 37 |
+| repo `graph_hybrid` | 0.229 | 0.119 | 0.264 | 0.416 | 92.2 | 0 |
+
+### fiqa (57,638 docs, 648 queries)
+
+| System | ndcg@10 | recall@10 | recall@100 | mrr | ms/query | abstained |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| BM25 (bm25s) | 0.251 | 0.318 | 0.559 | 0.319 | 0.6 | – |
+| Dense (bge-small-en-v1.5) | 0.404 | 0.464 | 0.696 | 0.495 | 1.6 | – |
+| Hybrid RRF (BM25 + dense) | 0.363 | 0.444 | 0.700 | 0.441 | 2.8 | – |
+| Hybrid → MiniLM cross-encoder | 0.370 | 0.450 | 0.700 | 0.448 | 378.1 | – |
 
 ### hotpotqa (9,744 docs, 1000 queries)
 
@@ -94,11 +103,11 @@ uv run python -m packages.realbench.report --write-readme
 | Dense (bge-small-en-v1.5) | 0.859 | 0.907 | 0.976 | 0.932 | 0.496 | 0.821 | 0.9 | – |
 | Hybrid RRF (BM25 + dense) | 0.848 | 0.925 | 0.983 | 0.921 | 0.389 | 0.854 | 1.7 | – |
 | Hybrid → MiniLM cross-encoder | 0.862 | 0.923 | 0.983 | 0.947 | 0.449 | 0.848 | 295.6 | – |
-| repo `naive_dense` | 0.101 | 0.140 | 0.368 | 0.136 | 0.003 | 0.027 | 31.8 | 0 |
-| repo `hybrid_rrf` | 0.375 | 0.487 | 0.931 | 0.461 | 0.031 | 0.238 | 62.7 | 0 |
-| repo `contextual_retrieval` | 0.429 | 0.547 | 0.942 | 0.524 | 0.046 | 0.292 | 64.3 | 0 |
-| repo `rerank_corrective` | 0.544 | 0.695 | 0.837 | 0.617 | 0.083 | 0.504 | 58.1 | 51 |
-| repo `graph_hybrid` | 0.394 | 0.491 | 0.942 | 0.505 | 0.046 | 0.232 | 270.6 | 0 |
+| repo `naive_dense` | 0.113 | 0.157 | 0.389 | 0.149 | 0.003 | 0.023 | 29.8 | 0 |
+| repo `hybrid_rrf` | 0.412 | 0.527 | 0.942 | 0.506 | 0.040 | 0.285 | 64.2 | 0 |
+| repo `contextual_retrieval` | 0.436 | 0.552 | 0.944 | 0.533 | 0.045 | 0.297 | 68.1 | 0 |
+| repo `rerank_corrective` | 0.550 | 0.699 | 0.841 | 0.626 | 0.082 | 0.506 | 61.4 | 47 |
+| repo `graph_hybrid` | 0.400 | 0.495 | 0.943 | 0.515 | 0.045 | 0.232 | 272.6 | 0 |
 <!-- realbench:end -->
 
 **Not done yet:**
