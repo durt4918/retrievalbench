@@ -336,5 +336,5 @@ retrievalbench/
 ├── docker-compose.yml      # Single-service 512M memory-bounded container config
 ├── .github/workflows/ci.yml# Ruff, pytest, frontend build, Docker build & container smoke
 ├── DECISIONS.md            # Architectural Decision Records (ADR-001 .. ADR-006)
-└── FAILURE_LOG.md          # Verified failure autopsies & honest all-engine failure cases
+└── FAILURE_LOG.md          # Verified failure autopsies & all-engine failure cases
 ```

@@ -4,7 +4,7 @@
 - **Context**: RetrievalBench must deploy in a single container under `512MB RAM` (`--workers 1`), start in `<2s`, execute `1,500` evaluation queries offline in CI with zero external API keys, and prohibit `torch`, `tensorflow`, `sentence-transformers`, and `transformers`.
 - **Decision**: Use `scikit-learn` `TfidfVectorizer(sublinear_tf=True, ngram_range=(1, 2), dtype=np.float32)` projected with `TruncatedSVD(n_components=128, random_state=42)` and L2-normalized in `float32`, paired with `rank-bm25` `BM25Okapi` over a custom symbol-preserving tokenizer (`ERR_FOO_123`, `X-Header-Name`, `dotted.key`, `snake_case`, plus sub-tokens).
 - **Measured Outcome**: Full 5-engine index build across 120 documents completes in `~1.0s`; `p95` query latency across all 5 engines is `2.97ms–6.93ms` (well below the `65.0ms` budget), with `0` external downloads and `<250MB` container RSS.
-- **Tradeoff**: Conceptual paraphrases lacking shared domain stems or curated synonym mappings (`paraphrase_conceptual`, `0.36–0.42` `Recall@5`) perform lower than heavyweight neural bi-encoders, which we document honestly in `FAILURE_LOG.md`.
+- **Tradeoff**: Conceptual paraphrases lacking shared domain stems or curated synonym mappings (`paraphrase_conceptual`, `0.36–0.42` `Recall@5`) perform lower than heavyweight neural bi-encoders, which `FAILURE_LOG.md` documents.
 
 ## ADR-002: Structure-Aware Markdown/Table/Code Chunking & Contextual Headers
 - **Context**: Fixed-size character windows (`naive_dense`: `220–360` chars) slice pipe tables away from their header rows, split fenced code blocks, and drop document-level `service`/`version`/`status` metadata when inner table passages omit those strings.
