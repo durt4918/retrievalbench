@@ -1,0 +1,13 @@
+services:
+  retrievalbench:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      - RETRIEVALBENCH_MODE=${RETRIEVALBENCH_MODE:-replay}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - PORT=8000
+    deploy:
+      resources:
+        limits:
+          memory: 512M

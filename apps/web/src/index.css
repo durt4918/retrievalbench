@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #09090B;
+  --bg-surface: #111114;
+  --bg-interactive: #18181B;
+  --border-hairline: rgba(255, 255, 255, 0.08);
+  --border-active: #27272A;
+  --text-primary: #F4F4F5;
+  --text-secondary: #A1A1AA;
+  --text-muted: #71717A;
+  --accent-emerald: #10B981;
+  --accent-rose: #F43F5E;
+  --accent-amber: #F59E0B;
+  --accent-indigo: #6366F1;
+  --accent-sky: #38BDF8;
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+@media (min-width: 1280px) {
+  html,
+  body {
+    overflow-x: hidden;
+  }
+}
+
+.font-mono-code {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Linear × Vercel hairline card surface */
+.obsidian-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+}
+
+.obsidian-subcard {
+  background-color: rgba(24, 24, 27, 0.55);
+  border: 1px solid var(--border-hairline);
+  border-radius: 8px;
+}
+
+/* Subtle custom scrollbar for internal panels */
+.obsidian-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.obsidian-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.obsidian-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 9999px;
+}
+.obsidian-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.22);
+}

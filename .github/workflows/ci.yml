@@ -1,0 +1,92 @@
+name: RetrievalBench CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv and Python 3.12
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install Python dependencies
+        run: uv sync
+
+      - name: Run Ruff lint checks
+        run: uv run ruff check .
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install, typecheck, and build frontend
+        run: npm --prefix apps/web ci && npm --prefix apps/web run typecheck && npm --prefix apps/web run build
+
+      - name: Run offline pytest suite (including E2E SPA + API smoke checks)
+        run: uv run pytest -v
+
+      - name: Build multi-stage Docker image
+        run: docker build -t retrievalbench:ci .
+
+      - name: Smoke-test live container endpoints and memory footprint
+        run: |
+          docker run -d --name rb-ci -p 8000:8000 retrievalbench:ci
+
+          ready=0
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/health > /tmp/health.json; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+
+          if [ "$ready" -ne 1 ]; then
+            echo "Container failed to become healthy within 30s"
+            exit 1
+          fi
+
+          cat /tmp/health.json
+          python3 -c "import json; d=json.load(open('/tmp/health.json')); assert d['status']=='ok' and d['mode']=='replay' and len(d['engines_loaded'])==5"
+
+          curl -fsS http://127.0.0.1:8000/api/leaderboard > /tmp/leaderboard.json
+          python3 -c "import json; d=json.load(open('/tmp/leaderboard.json')); assert len(d['engines'])==5"
+
+          curl -fsS http://127.0.0.1:8000/ > /tmp/index.html
+          grep -qi "<html" /tmp/index.html
+
+          mem_raw=$(docker stats --no-stream --format '{{.MemUsage}}' rb-ci | awk '{print $1}')
+          echo "Container memory usage: $mem_raw"
+          python3 -c "
+          raw = '$mem_raw'.strip()
+          if raw.endswith('GiB'):
+              mb = float(raw[:-3]) * 1024.0
+          elif raw.endswith('MiB'):
+              mb = float(raw[:-3])
+          elif raw.endswith('KiB'):
+              mb = float(raw[:-3]) / 1024.0
+          else:
+              mb = 0.0
+          print(f'Parsed container memory: {mb:.2f} MiB')
+          assert mb < 512.0, f'Container memory {mb:.2f} MiB exceeded 512 MiB'
+          "
+
+      - name: Clean up CI container
+        if: always()
+        run: |
+          docker logs rb-ci || true
+          docker rm -f rb-ci || true

@@ -1,0 +1,29 @@
+{
+  "total_documents": 120,
+  "total_passages": 576,
+  "total_queries": 300,
+  "documents_by_format": {
+    "rfc": 24,
+    "k8s_postmortem": 24,
+    "api_migration": 24,
+    "error_code_table": 24,
+    "security_runbook": 24
+  },
+  "documents_by_status": {
+    "active": 101,
+    "deprecated": 17,
+    "draft": 2
+  },
+  "queries_by_category": {
+    "exact_symbol_lookup": 50,
+    "table_numeric": 50,
+    "multi_hop_reasoning": 50,
+    "version_conflict": 50,
+    "paraphrase_conceptual": 50,
+    "unanswerable_abstention": 50
+  },
+  "avg_doc_chars": 1306.38,
+  "graph_nodes": 1146,
+  "graph_edges": 4131,
+  "seed": 20261205
+}
