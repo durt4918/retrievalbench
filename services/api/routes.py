@@ -392,3 +392,72 @@ async def run_query(request: Request, req: QueryRunRequest) -> QueryRunResponse:
         traces=traces_by_engine,
         preset_match_query_id=preset_match_query_id,
     )
+
+
+# ---------------------------------------------------------------------------
+# Public-data results (evals/artifacts/real/*.json, produced by packages/realbench)
+# ---------------------------------------------------------------------------
+_REAL_DATASETS = ("scifact", "nfcorpus", "fiqa", "hotpotqa")
+
+
+def _load_real_summary(artifacts_dir) -> dict:
+    """Strip per-query detail so the dashboard payload stays small."""
+    import json
+
+    real_dir = artifacts_dir / "real"
+    datasets = []
+    for name in _REAL_DATASETS:
+        path = real_dir / f"{name}.json"
+        if not path.is_file():
+            continue
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        datasets.append(
+            {
+                "dataset": raw["dataset"],
+                "num_docs": raw["num_docs"],
+                "num_queries": raw["num_queries"],
+                "published_reference_ndcg10": raw["published_reference_ndcg10"],
+                "systems": [
+                    {
+                        "system": s["system"],
+                        "kind": s["kind"],
+                        "metrics": s["metrics"],
+                        "mean_query_ms": s["mean_query_ms"],
+                        "abstained_queries": s.get("abstained_queries"),
+                    }
+                    for s in raw["systems"]
+                ],
+                "environment": {
+                    k: raw["environment"][k] for k in ("generated_at", "machine", "models")
+                },
+            }
+        )
+    qa = None
+    qa_path = real_dir / "hotpotqa_qa.json"
+    if qa_path.is_file():
+        raw_qa = json.loads(qa_path.read_text(encoding="utf-8"))
+        qa = {
+            "questions": raw_qa["questions"],
+            "top_k_passages": raw_qa["top_k_passages"],
+            "reader_model": raw_qa["reader_model"],
+            "systems": {
+                name: {k: v for k, v in r.items() if k != "rows"}
+                for name, r in raw_qa["systems"].items()
+            },
+        }
+    return {"datasets": datasets, "qa": qa}
+
+
+@router.get("/api/real/summary")
+async def get_real_summary(request: Request) -> dict:
+    cached = getattr(request.app.state, "rb_real_summary", None)
+    if cached is None:
+        settings = getattr(request.app.state, "rb_settings", None)
+        artifacts_dir = settings.artifacts_dir if settings else None
+        if artifacts_dir is None:
+            from services.api.config import load_settings
+
+            artifacts_dir = load_settings().artifacts_dir
+        cached = _load_real_summary(artifacts_dir)
+        request.app.state.rb_real_summary = cached
+    return cached

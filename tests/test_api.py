@@ -586,3 +586,15 @@ def test_load_app_state_fast_without_engine_builds() -> None:
     assert state.warmed_engine_ids() == []
     assert len(state.documents) == 120
     assert len(state.queries) == 300
+
+
+def test_real_summary_endpoint(api_client: TestClient) -> None:
+    resp = api_client.get("/api/real/summary")
+    assert resp.status_code == 200
+    data = resp.json()
+    names = {d["dataset"] for d in data["datasets"]}
+    assert {"scifact", "nfcorpus", "hotpotqa"} <= names
+    for d in data["datasets"]:
+        assert d["systems"], d["dataset"]
+        assert all("per_query_ndcg10" not in s for s in d["systems"])
+        assert all(0.0 <= s["metrics"]["ndcg@10"] <= 1.0 for s in d["systems"])
