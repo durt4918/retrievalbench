@@ -118,7 +118,7 @@ export function KpiBar({ health, leaderboard, corpusStats, loading }: KpiBarProp
             loading={loading}
           />
           <KpiCard
-            label="Faithfulness Lift vs. Naive"
+            label="Fact-Coverage Lift vs. Naive"
             value={
               kpis
                 ? `${kpis.faithfulness_lift_vs_naive_pp >= 0 ? '+' : ''}${kpis.faithfulness_lift_vs_naive_pp.toFixed(1)} pp`

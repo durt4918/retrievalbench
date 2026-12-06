@@ -32,9 +32,19 @@ from services.api.state import PresetQuery, load_app_state
 
 @pytest.fixture(scope="module")
 def api_client() -> Iterator[TestClient]:
-    """Module-scoped TestClient running full FastAPI lifespan in Replay Mode."""
-    with TestClient(app) as client:
-        yield client
+    """Module-scoped TestClient running full FastAPI lifespan in Replay Mode.
+
+    Clears GEMINI_API_KEY so the suite behaves the same on a developer machine that has
+    a key exported as it does in CI.
+    """
+    mp = pytest.MonkeyPatch()
+    mp.delenv("GEMINI_API_KEY", raising=False)
+    mp.setenv("RETRIEVALBENCH_MODE", "replay")
+    try:
+        with TestClient(app) as client:
+            yield client
+    finally:
+        mp.undo()
 
 
 def test_health_replay_mode(api_client: TestClient) -> None:

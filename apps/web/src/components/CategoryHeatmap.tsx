@@ -234,7 +234,7 @@ export function CategoryHeatmap({ engines, loading }: CategoryHeatmapProps) {
                     </strong>
                   </span>
                   <span>
-                    Faithfulness:{' '}
+                    Fact coverage:{' '}
                     <strong className="text-[#10B981]">
                       {(hovered.metric.faithfulness * 100).toFixed(1)}%
                     </strong>

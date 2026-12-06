@@ -16,7 +16,7 @@ interface SeriesConfig {
 const PCT_SERIES: SeriesConfig[] = [
   { key: 'mean_recall_at_5', label: 'Recall@5', color: '#38BDF8' },
   { key: 'mean_ndcg_at_10', label: 'nDCG@10', color: '#6366F1' },
-  { key: 'mean_faithfulness', label: 'Faithfulness', color: '#10B981' },
+  { key: 'mean_faithfulness', label: 'Fact coverage', color: '#10B981' },
   { key: 'abstention_precision', label: 'Abstention Prec.', color: '#F59E0B' },
 ];
 
@@ -140,7 +140,7 @@ export function OptimizationCurve({ history, loading }: OptimizationCurveProps) 
                   nDCG@10: {(activeIteration.mean_ndcg_at_10 * 100).toFixed(1)}%
                 </span>
                 <span className="text-[#10B981]">
-                  Faithfulness: {(activeIteration.mean_faithfulness * 100).toFixed(1)}%
+                  Fact coverage: {(activeIteration.mean_faithfulness * 100).toFixed(1)}%
                 </span>
                 <span className="text-[#F59E0B]">
                   Abstain Prec.: {(activeIteration.abstention_precision * 100).toFixed(1)}%

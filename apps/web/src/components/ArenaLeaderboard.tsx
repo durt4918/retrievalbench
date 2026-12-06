@@ -35,7 +35,7 @@ const COLUMNS: ColumnDef[] = [
   },
   {
     key: 'faithfulness',
-    label: 'Faithfulness',
+    label: 'Fact coverage',
     format: (m) => `${(m.faithfulness * 100).toFixed(1)}%`,
   },
   {
