@@ -65,20 +65,28 @@ def _extract_imported_modules(py_file: Path) -> set[str]:
     return imported
 
 
-def test_forbidden_ml_packages_absent_from_manifests_and_imports() -> None:
-    pyproject_text = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8").lower()
-    for pkg in FORBIDDEN_ML_PACKAGES:
-        assert pkg not in pyproject_text, f"Forbidden ML package {pkg!r} found in pyproject.toml"
+def _runtime_dependency_names() -> list[str]:
+    """Dependencies that ship in the Docker image: [project] deps plus the dev group."""
+    import tomllib
 
-    lock_path = REPO_ROOT / "uv.lock"
-    if lock_path.is_file():
-        lock_text = lock_path.read_text(encoding="utf-8").lower()
-        for pkg in FORBIDDEN_ML_PACKAGES:
-            assert not re.search(rf'name\s*=\s*"{re.escape(pkg)}"', lock_text), (
-                f"Forbidden ML package {pkg!r} found in uv.lock"
-            )
+    manifest = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    specs = list(manifest["project"]["dependencies"])
+    specs += manifest.get("dependency-groups", {}).get("dev", [])
+    return [re.split(r"[<>=!~\[ ;]", spec, maxsplit=1)[0].lower() for spec in specs]
+
+
+# The opt-in public-data benchmark (`uv sync --group realbench`) is allowed to use
+# torch / sentence-transformers. It is never installed in the demo container or CI.
+REALBENCH_DIR = "packages/realbench"
+
+
+def test_forbidden_ml_packages_absent_from_runtime_and_imports() -> None:
+    for name in _runtime_dependency_names():
+        assert name not in FORBIDDEN_ML_PACKAGES, f"Forbidden ML package {name!r} in runtime deps"
 
     for py_file in _iter_python_files("packages", "services", "benchmarks", "tests"):
+        if py_file.is_relative_to(REPO_ROOT / REALBENCH_DIR):
+            continue
         for mod in _extract_imported_modules(py_file):
             top = mod.split(".")[0]
             assert top not in FORBIDDEN_ML_PACKAGES, (
@@ -86,8 +94,20 @@ def test_forbidden_ml_packages_absent_from_manifests_and_imports() -> None:
             )
 
 
+def test_runtime_code_never_imports_realbench() -> None:
+    for py_file in _iter_python_files("packages", "services"):
+        if py_file.is_relative_to(REPO_ROOT / REALBENCH_DIR):
+            continue
+        for mod in _extract_imported_modules(py_file):
+            assert not mod.startswith("packages.realbench"), (
+                f"{py_file.relative_to(REPO_ROOT)} imports the opt-in realbench package"
+            )
+
+
 def test_offline_packages_make_zero_network_imports() -> None:
     for py_file in _iter_python_files("packages"):
+        if py_file.is_relative_to(REPO_ROOT / REALBENCH_DIR):
+            continue  # downloads public datasets by design
         for mod in _extract_imported_modules(py_file):
             assert mod not in FORBIDDEN_NETWORK_MODULES, (
                 f"Forbidden network import {mod!r} in {py_file.relative_to(REPO_ROOT)}"

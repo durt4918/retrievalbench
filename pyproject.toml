@@ -25,6 +25,13 @@ dev = [
     "pytest-asyncio>=0.24,<1.0",
     "ruff>=0.8,<1.0",
 ]
+realbench = [
+    "bm25s>=0.2.6",
+    "pyarrow>=18",
+    "pystemmer>=2.2",
+    "pytrec-eval-terrier>=0.5.6",
+    "sentence-transformers>=3.3",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["packages", "services"]

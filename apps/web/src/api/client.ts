@@ -11,6 +11,7 @@ import type {
   QueryRunRequest,
   QueryRunResponse,
 } from '../types/contracts';
+import type { RealSummary } from '../components/PublicResults';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -123,4 +124,8 @@ export function runQuery(
     body: JSON.stringify(payload),
     signal,
   });
+}
+
+export function fetchRealSummary(signal?: AbortSignal): Promise<RealSummary> {
+  return requestJson<RealSummary>('/api/real/summary', { signal });
 }

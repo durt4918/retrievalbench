@@ -32,9 +32,19 @@ from services.api.state import PresetQuery, load_app_state
 
 @pytest.fixture(scope="module")
 def api_client() -> Iterator[TestClient]:
-    """Module-scoped TestClient running full FastAPI lifespan in Replay Mode."""
-    with TestClient(app) as client:
-        yield client
+    """Module-scoped TestClient running full FastAPI lifespan in Replay Mode.
+
+    Clears GEMINI_API_KEY so the suite behaves the same on a developer machine that has
+    a key exported as it does in CI.
+    """
+    mp = pytest.MonkeyPatch()
+    mp.delenv("GEMINI_API_KEY", raising=False)
+    mp.setenv("RETRIEVALBENCH_MODE", "replay")
+    try:
+        with TestClient(app) as client:
+            yield client
+    finally:
+        mp.undo()
 
 
 def test_health_replay_mode(api_client: TestClient) -> None:
@@ -576,3 +586,15 @@ def test_load_app_state_fast_without_engine_builds() -> None:
     assert state.warmed_engine_ids() == []
     assert len(state.documents) == 120
     assert len(state.queries) == 300
+
+
+def test_real_summary_endpoint(api_client: TestClient) -> None:
+    resp = api_client.get("/api/real/summary")
+    assert resp.status_code == 200
+    data = resp.json()
+    names = {d["dataset"] for d in data["datasets"]}
+    assert {"scifact", "nfcorpus", "hotpotqa"} <= names
+    for d in data["datasets"]:
+        assert d["systems"], d["dataset"]
+        assert all("per_query_ndcg10" not in s for s in d["systems"])
+        assert all(0.0 <= s["metrics"]["ndcg@10"] <= 1.0 for s in d["systems"])
