@@ -10,6 +10,9 @@ RUN npm run typecheck && npm run build
 FROM python:3.12-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
+    OMP_NUM_THREADS=1 \
+    OPENBLAS_NUM_THREADS=1 \
+    MKL_NUM_THREADS=1 \
     RETRIEVALBENCH_MODE=replay \
     PORT=8000
 

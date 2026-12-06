@@ -5,8 +5,6 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-import numpy as np
-
 from packages.contracts.schemas import (
     CategoryMetric,
     EngineId,
@@ -285,6 +283,8 @@ def compute_engine_metrics(
     )
 
     if latencies_ms:
+        import numpy as np
+
         arr = np.asarray(latencies_ms, dtype=np.float64)
         p95_latency_ms = round(float(np.percentile(arr, 95)), 3)
         avg_latency_ms = round(float(np.mean(arr)), 3)

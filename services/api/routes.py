@@ -130,6 +130,9 @@ async def metrics(request: Request) -> Response:
             "# HELP retrievalbench_corpus_documents_total Total documents indexed in corpus",
             "# TYPE retrievalbench_corpus_documents_total gauge",
             f"retrievalbench_corpus_documents_total {len(state.documents)}",
+            "# HELP retrievalbench_engines_warmed_total Live retrieval engines warmed in memory",
+            "# TYPE retrievalbench_engines_warmed_total gauge",
+            f"retrievalbench_engines_warmed_total {len(state.warmed_engine_ids())}",
         ]
     )
 
@@ -224,7 +227,7 @@ async def compare_engines(
     resolved_qid: str | None = clean_qid
     if clean_qid is not None:
         golden = state.queries_by_id.get(clean_qid)
-        cached_map = state.per_query_traces.get(clean_qid, {})
+        cached_map = await state.get_cached_traces_async(clean_qid)
         if golden is None and not cached_map:
             raise HTTPException(status_code=404, detail=f"Unknown query_id: {clean_qid}")
         query_text = (
@@ -237,7 +240,8 @@ async def compare_engines(
             cached = cached_map.get(eid)
             if cached is not None:
                 return cached
-            tr = await state.engines[eid].retrieve(
+            engine = await state.get_engine(eid)
+            tr = await engine.retrieve(
                 query=query_text,
                 top_k=5,
                 mode=RuntimeMode.REPLAY,
@@ -252,12 +256,21 @@ async def compare_engines(
         assert clean_q is not None
         query_text = clean_q
         matched = state.queries_by_text_lower.get(query_text.lower())
+        cached_for_match: dict[EngineId, RetrievalTrace] = {}
         if matched is not None:
             resolved_qid = matched.query_id
+            if not (state.is_engine_warmed(left) and state.is_engine_warmed(right)):
+                cached_for_match = await state.get_cached_traces_async(matched.query_id)
+
+        async def _get_free_text_trace(eid: EngineId) -> RetrievalTrace:
+            if not state.is_engine_warmed(eid) and eid in cached_for_match:
+                return cached_for_match[eid]
+            engine = await state.get_engine(eid)
+            return await engine.retrieve(query=query_text, top_k=5, mode=RuntimeMode.REPLAY)
 
         left_trace, right_trace = await asyncio.gather(
-            state.engines[left].retrieve(query=query_text, top_k=5, mode=RuntimeMode.REPLAY),
-            state.engines[right].retrieve(query=query_text, top_k=5, mode=RuntimeMode.REPLAY),
+            _get_free_text_trace(left),
+            _get_free_text_trace(right),
         )
         if matched is not None:
             left_trace = _apply_golden_faithfulness(left_trace, matched, state.passages_by_id)
@@ -340,17 +353,16 @@ async def run_query(request: Request, req: QueryRunRequest) -> QueryRunResponse:
     matched_golden = state.queries_by_text_lower.get(query_text.lower())
     preset_match_query_id = matched_golden.query_id if matched_golden is not None else None
 
-    raw_traces = list(
-        await asyncio.gather(
-            *(
-                state.engines[eid].retrieve(
-                    query=query_text,
-                    top_k=req.top_k,
-                    mode=effective_mode,
-                )
-                for eid in target_engines
-            )
+    async def _run_single_engine(eid: EngineId) -> RetrievalTrace:
+        engine = await state.get_engine(eid)
+        return await engine.retrieve(
+            query=query_text,
+            top_k=req.top_k,
+            mode=effective_mode,
         )
+
+    raw_traces = list(
+        await asyncio.gather(*(_run_single_engine(eid) for eid in target_engines))
     )
 
     if wants_live:

@@ -1,10 +1,16 @@
-"""In-memory application state loader for the RetrievalBench FastAPI service."""
+"""In-memory application state loader and lazy engine registry for RetrievalBench."""
 
 from __future__ import annotations
 
+import asyncio
+import gc
+import json
+import os
+import threading
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import Field, TypeAdapter
 
@@ -23,10 +29,20 @@ from packages.contracts.schemas import (
     StrictBaseModel,
 )
 from packages.corpus import load_dataset
-from packages.engines import BaseRetrievalEngine, build_all_engines, default_tuning_config
 from services.api.config import Settings, load_settings
 
-_PER_QUERY_TRACES_ADAPTER = TypeAdapter(dict[str, dict[EngineId, RetrievalTrace]])
+if TYPE_CHECKING:
+    from packages.engines import BaseRetrievalEngine
+
+_SINGLE_QUERY_TRACES_ADAPTER = TypeAdapter(dict[EngineId, RetrievalTrace])
+
+ENGINE_WARMUP_ORDER: tuple[EngineId, ...] = (
+    EngineId.NAIVE_DENSE,
+    EngineId.RERANK_CORRECTIVE,
+    EngineId.HYBRID_RRF,
+    EngineId.CONTEXTUAL_RETRIEVAL,
+    EngineId.GRAPH_HYBRID,
+)
 
 _PREFERRED_PRESET_QUERY_IDS: tuple[str, ...] = (
     "q-001",  # exact_symbol_lookup: ERR_PAY_4092
@@ -137,12 +153,61 @@ def resolve_tuning_config(optimization_history: OptimizationHistory) -> EngineTu
     for iteration in optimization_history.iterations:
         if iteration.version == optimization_history.best_version:
             return iteration.config
+    from packages.engines.factory import default_tuning_config
+
     return default_tuning_config()
+
+
+class LazyEngineMap(Mapping[EngineId, "BaseRetrievalEngine"]):
+    """Thread-safe mapping over all 5 EngineIds that builds engines lazily on access."""
+
+    def __init__(self, state: AppState) -> None:
+        self._state = state
+
+    def __getitem__(self, key: EngineId) -> BaseRetrievalEngine:
+        try:
+            engine_id = key if isinstance(key, EngineId) else EngineId(key)
+        except ValueError as exc:
+            raise KeyError(key) from exc
+        return self._state.get_or_build_engine_sync(engine_id)
+
+    def __iter__(self) -> Iterator[EngineId]:
+        return iter(EngineId)
+
+    def __len__(self) -> int:
+        return len(EngineId)
+
+
+class LazyTraceMap(Mapping[str, dict[EngineId, RetrievalTrace]]):
+    """Thread-safe mapping over per_query_traces.json validating queries on demand."""
+
+    def __init__(self, state: AppState) -> None:
+        self._state = state
+
+    def __getitem__(self, query_id: str) -> dict[EngineId, RetrievalTrace]:
+        traces = self._state.get_cached_traces_sync(query_id)
+        if not traces:
+            raise KeyError(query_id)
+        return traces
+
+    def get(  # type: ignore[override]
+        self,
+        key: str,
+        default: Any = None,
+    ) -> Any:
+        traces = self._state.get_cached_traces_sync(key)
+        return traces if traces else default
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._state.cached_trace_query_ids_sync())
+
+    def __len__(self) -> int:
+        return len(self._state.cached_trace_query_ids_sync())
 
 
 @dataclass
 class AppState:
-    """In-memory runtime state initialized once during FastAPI lifespan startup."""
+    """In-memory runtime state with instant artifact startup and deferred engine warmup."""
 
     settings: Settings
     is_explicit_settings: bool
@@ -152,20 +217,139 @@ class AppState:
     passages_by_id: dict[str, PassageSpan]
     queries_by_id: dict[str, GoldenQuery]
     queries_by_text_lower: dict[str, GoldenQuery]
-    engines: dict[EngineId, BaseRetrievalEngine]
+    tuning_config: EngineTuningConfig
     leaderboard: LeaderboardResponse
     autopsy: AutopsySummary
     optimization_history: OptimizationHistory
     corpus_stats: CorpusStats
-    per_query_traces: dict[str, dict[EngineId, RetrievalTrace]]
     presets: list[PresetQuery]
+    per_query_traces_path: Path
     live_queries_total: int = field(default=0)
+    _engines: dict[EngineId, BaseRetrievalEngine] = field(default_factory=dict, repr=False)
+    _engine_build_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    _validated_traces: dict[str, dict[EngineId, RetrievalTrace]] = field(
+        default_factory=dict, repr=False
+    )
+    _raw_traces: dict[str, Any] = field(default_factory=dict, repr=False)
+    _raw_traces_loaded: bool = field(default=False, repr=False)
+    _traces_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    engines: LazyEngineMap = field(init=False, repr=False)
+    per_query_traces: LazyTraceMap = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        self.engines = LazyEngineMap(self)
+        self.per_query_traces = LazyTraceMap(self)
 
     def effective_settings(self) -> Settings:
         """Return explicit settings if injected, else read live environment settings."""
         if self.is_explicit_settings:
             return self.settings
         return load_settings()
+
+    def warmed_engine_ids(self) -> list[EngineId]:
+        """Return EngineIds whose live in-memory indexes have already been built."""
+        return [eid for eid in EngineId if eid in self._engines]
+
+    def is_engine_warmed(self, engine_id: EngineId) -> bool:
+        """Return True iff engine_id's live index is already built in memory."""
+        return engine_id in self._engines
+
+    def get_or_build_engine_sync(self, engine_id: EngineId) -> BaseRetrievalEngine:
+        """Thread-safely return or build a single retrieval engine index."""
+        existing = self._engines.get(engine_id)
+        if existing is not None:
+            return existing
+
+        with self._engine_build_lock:
+            existing = self._engines.get(engine_id)
+            if existing is not None:
+                return existing
+
+            os.environ.setdefault("OMP_NUM_THREADS", "1")
+            os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+            os.environ.setdefault("MKL_NUM_THREADS", "1")
+            from packages.engines import build_engine
+
+            built = build_engine(engine_id, self.documents, self.tuning_config)
+            self._engines[engine_id] = built
+            gc.collect()
+            return built
+
+    async def get_engine(self, engine_id: EngineId) -> BaseRetrievalEngine:
+        """Return a warmed engine immediately or build it lazily in a worker thread."""
+        existing = self._engines.get(engine_id)
+        if existing is not None:
+            return existing
+        return await asyncio.to_thread(self.get_or_build_engine_sync, engine_id)
+
+    def _ensure_raw_traces_loaded_locked(self) -> None:
+        if self._raw_traces_loaded:
+            return
+        raw_obj = json.loads(self.per_query_traces_path.read_bytes())
+        if not isinstance(raw_obj, dict):
+            raise ValueError("per_query_traces.json must contain a top-level JSON object")
+        self._raw_traces = raw_obj
+        self._raw_traces_loaded = True
+
+    def cached_trace_query_ids_sync(self) -> list[str]:
+        """Return all query_ids available in precomputed per_query_traces.json."""
+        with self._traces_lock:
+            self._ensure_raw_traces_loaded_locked()
+            combined = set(self._validated_traces.keys()) | set(self._raw_traces.keys())
+            return sorted(combined)
+
+    def get_cached_traces_sync(self, query_id: str) -> dict[EngineId, RetrievalTrace]:
+        """Thread-safely return precomputed Replay traces for query_id if available."""
+        validated = self._validated_traces.get(query_id)
+        if validated is not None:
+            return validated
+        if self._raw_traces_loaded and query_id not in self._raw_traces:
+            return {}
+
+        with self._traces_lock:
+            validated = self._validated_traces.get(query_id)
+            if validated is not None:
+                return validated
+            self._ensure_raw_traces_loaded_locked()
+            raw_entry = self._raw_traces.pop(query_id, None)
+            if raw_entry is None:
+                return {}
+            parsed = _SINGLE_QUERY_TRACES_ADAPTER.validate_python(raw_entry)
+            self._validated_traces[query_id] = parsed
+            return parsed
+
+    async def get_cached_traces_async(self, query_id: str) -> dict[EngineId, RetrievalTrace]:
+        """Return precomputed Replay traces without blocking the event loop on cold read."""
+        validated = self._validated_traces.get(query_id)
+        if validated is not None:
+            return validated
+        if self._raw_traces_loaded and query_id not in self._raw_traces:
+            return {}
+        return await asyncio.to_thread(self.get_cached_traces_sync, query_id)
+
+    def preload_preset_traces_sync(self) -> None:
+        """Preload raw per_query_traces.json and validate curated preset traces (e.g. q-152)."""
+        target_ids = [self.autopsy.default_showcase_query_id] + [
+            preset.query_id for preset in self.presets
+        ]
+        for qid in dict.fromkeys(target_ids):
+            self.get_cached_traces_sync(qid)
+
+    async def warmup_background(self, stop_event: threading.Event | None = None) -> None:
+        """Warm preset trace cache and all 5 retrieval engines sequentially in the background."""
+        # Yield briefly so lifespan completes, port binds, and initial health/UI requests win.
+        await asyncio.sleep(0.05)
+        if stop_event is not None and stop_event.is_set():
+            return
+
+        await asyncio.to_thread(self.preload_preset_traces_sync)
+
+        for engine_id in ENGINE_WARMUP_ORDER:
+            if stop_event is not None and stop_event.is_set():
+                return
+            if engine_id not in self._engines:
+                await asyncio.to_thread(self.get_or_build_engine_sync, engine_id)
+            await asyncio.sleep(0.02)
 
 
 def _read_artifact_text(artifacts_dir: Path, filename: str) -> str:
@@ -180,7 +364,7 @@ def load_app_state(
     *,
     is_explicit_settings: bool = False,
 ) -> AppState:
-    """Load corpus, validated JSON artifacts, presets, and 5 indexed engines."""
+    """Load lightweight evaluation artifacts and corpus metadata for instant port binding."""
     artifacts_dir = settings.artifacts_dir
 
     leaderboard = LeaderboardResponse.model_validate_json(
@@ -195,13 +379,14 @@ def load_app_state(
     corpus_stats = CorpusStats.model_validate_json(
         _read_artifact_text(artifacts_dir, "corpus_stats.json")
     )
-    per_query_traces = _PER_QUERY_TRACES_ADAPTER.validate_json(
-        _read_artifact_text(artifacts_dir, "per_query_traces.json")
-    )
+    per_query_traces_path = artifacts_dir / "per_query_traces.json"
+    if not per_query_traces_path.is_file():
+        raise FileNotFoundError(
+            f"Required evaluation artifact not found: {per_query_traces_path}"
+        )
 
     documents, queries = load_dataset(seed=corpus_stats.seed)
     tuning_config = resolve_tuning_config(optimization_history)
-    engines = build_all_engines(documents, tuning_config)
 
     docs_by_id = {doc.doc_id: doc for doc in documents}
     passages_by_id = {p.passage_id: p for doc in documents for p in doc.passages}
@@ -218,12 +403,12 @@ def load_app_state(
         passages_by_id=passages_by_id,
         queries_by_id=queries_by_id,
         queries_by_text_lower=queries_by_text_lower,
-        engines=engines,
+        tuning_config=tuning_config,
         leaderboard=leaderboard,
         autopsy=autopsy,
         optimization_history=optimization_history,
         corpus_stats=corpus_stats,
-        per_query_traces=per_query_traces,
         presets=presets,
+        per_query_traces_path=per_query_traces_path,
         live_queries_total=0,
     )

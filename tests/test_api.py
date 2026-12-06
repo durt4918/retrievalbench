@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +27,7 @@ from packages.contracts.schemas import (
 )
 from services.api.config import Settings, load_settings
 from services.api.main import app, create_app
-from services.api.state import PresetQuery
+from services.api.state import PresetQuery, load_app_state
 
 
 @pytest.fixture(scope="module")
@@ -493,3 +495,84 @@ def test_spa_static_serving_and_reserved_api_paths(tmp_path: Path) -> None:
 
         missing_api_resp = client.get("/api/does-not-exist")
         assert missing_api_resp.status_code == 404
+
+
+def test_cold_lifespan_defers_engine_indexing_and_serves_cached_compare_instantly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Lifespan must not build engines synchronously; cached q-152 compare works cold."""
+    cold_app = create_app(enable_background_warmup=False)
+
+    t0 = time.perf_counter()
+    with TestClient(cold_app) as client:
+        startup_ms = (time.perf_counter() - t0) * 1000.0
+        assert startup_ms < 2000.0
+
+        rb_state = cold_app.state.rb_state
+        assert rb_state.warmed_engine_ids() == []
+
+        # Core precomputed endpoints and q-152 comparison succeed with zero live engines built
+        assert client.get("/health").status_code == 200
+        assert client.get("/api/leaderboard").status_code == 200
+        assert client.get("/api/corpus/stats").status_code == 200
+        assert client.get("/api/optimization/history").status_code == 200
+        assert client.get("/api/autopsy").status_code == 200
+        assert client.get("/api/presets").status_code == 200
+
+        cmp_resp = client.get(
+            "/api/compare",
+            params={
+                "query_id": "q-152",
+                "left": EngineId.NAIVE_DENSE.value,
+                "right": EngineId.RERANK_CORRECTIVE.value,
+            },
+        )
+        assert cmp_resp.status_code == 200
+        comp = CompareResponse.model_validate(cmp_resp.json())
+        assert comp.query_id == "q-152"
+        assert comp.right_trace.faithfulness_score == 1.0
+        assert rb_state.warmed_engine_ids() == []
+
+        # Lazy thread-safe initialization builds only the requested engine once even under race
+        import packages.engines as engines_pkg
+
+        real_build = engines_pkg.build_engine
+        build_counts: dict[EngineId, int] = {}
+
+        def _counting_build(eid: EngineId, docs: Any, cfg: Any) -> Any:
+            build_counts[eid] = build_counts.get(eid, 0) + 1
+            return real_build(eid, docs, cfg)
+
+        monkeypatch.setattr(engines_pkg, "build_engine", _counting_build)
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futures = [
+                pool.submit(rb_state.get_or_build_engine_sync, EngineId.NAIVE_DENSE)
+                for _ in range(4)
+            ]
+            built_instances = [f.result() for f in futures]
+
+        assert len({id(inst) for inst in built_instances}) == 1
+        assert build_counts[EngineId.NAIVE_DENSE] == 1
+        assert rb_state.warmed_engine_ids() == [EngineId.NAIVE_DENSE]
+
+        run_resp = client.post(
+            "/api/query/run",
+            json={"query": "ERR_PAY_4092 circuit breaker", "engines": ["hybrid_rrf"], "top_k": 3},
+        )
+        assert run_resp.status_code == 200
+        assert build_counts.get(EngineId.HYBRID_RRF) == 1
+        assert set(rb_state.warmed_engine_ids()) == {
+            EngineId.NAIVE_DENSE,
+            EngineId.HYBRID_RRF,
+        }
+
+
+def test_load_app_state_fast_without_engine_builds() -> None:
+    t0 = time.perf_counter()
+    state = load_app_state(load_settings())
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    assert elapsed_ms < 1000.0
+    assert state.warmed_engine_ids() == []
+    assert len(state.documents) == 120
+    assert len(state.queries) == 300

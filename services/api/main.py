@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
+import threading
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -14,6 +17,8 @@ from fastapi.staticfiles import StaticFiles
 from services.api.config import Settings, load_settings
 from services.api.routes import router
 from services.api.state import load_app_state
+
+logger = logging.getLogger(__name__)
 
 _RESERVED_PREFIXES = ("api", "health", "metrics", "docs", "redoc", "openapi.json")
 
@@ -49,7 +54,11 @@ def _mount_spa(app: FastAPI, web_dist_dir: Path) -> None:
         return FileResponse(index_html)
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    enable_background_warmup: bool = True,
+) -> FastAPI:
     """Create and configure the RetrievalBench FastAPI application."""
     explicit_settings = settings
     mount_settings = explicit_settings or load_settings()
@@ -57,11 +66,41 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app_instance: FastAPI) -> AsyncIterator[None]:
         runtime_settings = explicit_settings or load_settings()
-        app_instance.state.rb_state = load_app_state(
+        state = load_app_state(
             runtime_settings,
             is_explicit_settings=explicit_settings is not None,
         )
-        yield
+        app_instance.state.rb_state = state
+
+        stop_event = threading.Event()
+        warmup_task: asyncio.Task[None] | None = None
+
+        async def _run_warmup() -> None:
+            try:
+                await state.warmup_background(stop_event=stop_event)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Background retrieval engine warmup failed")
+
+        if enable_background_warmup:
+            loop = asyncio.get_running_loop()
+
+            def _schedule_after_yield() -> None:
+                nonlocal warmup_task
+                if not stop_event.is_set():
+                    warmup_task = loop.create_task(_run_warmup(), name="rb-engine-warmup")
+
+            loop.call_soon(_schedule_after_yield)
+
+        try:
+            yield
+        finally:
+            stop_event.set()
+            if warmup_task is not None and not warmup_task.done():
+                warmup_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await warmup_task
 
     application = FastAPI(
         title="RetrievalBench API",
