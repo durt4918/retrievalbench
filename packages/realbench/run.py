@@ -47,8 +47,12 @@ def _git_sha() -> str:
         return "unknown"
 
 
+RUNS_DIR = Path(__file__).resolve().parents[2] / "data" / "runs"
+
+
 def _system_entry(name: str, kind: str, ds, timed: R.TimedRun, **extra) -> dict:
     n = len(ds.queries)
+    _save_top(ds.name, name, timed.run)
     return {
         "system": name,
         "kind": kind,
@@ -58,6 +62,17 @@ def _system_entry(name: str, kind: str, ds, timed: R.TimedRun, **extra) -> dict:
         "per_query_ndcg10": {q: round(v, 4) for q, v in per_query_ndcg(ds, timed.run).items()},
         **extra,
     }
+
+
+def _save_top(dataset: str, system: str, run: R.Run, k: int = 20) -> None:
+    """Keep each system's top-k per query under data/runs/ (git-ignored) for qa.py."""
+    path = RUNS_DIR / f"{dataset}_runs.json"
+    runs = json.loads(path.read_text()) if path.exists() else {}
+    runs[system] = {
+        qid: dict(sorted(docs.items(), key=lambda kv: -kv[1])[:k]) for qid, docs in run.items()
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(runs))
 
 
 def run_dataset(name: str, skip_repo_engines: bool) -> dict:
