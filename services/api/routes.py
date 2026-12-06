@@ -299,7 +299,7 @@ async def compare_engines(
         recall_delta_summary = (
             f"{right.value} surfaced {len(right_only_doc_ids)} unique doc(s) vs "
             f"{left.value}'s {len(left_only_doc_ids)} ({len(shared_doc_ids)} shared); "
-            f"faithfulness {left_trace.faithfulness_score:.2f} -> "
+            f"fact coverage {left_trace.faithfulness_score:.2f} -> "
             f"{right_trace.faithfulness_score:.2f}."
         )
 
