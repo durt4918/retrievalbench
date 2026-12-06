@@ -9,9 +9,8 @@ interface KpiBarProps {
   loading: boolean;
 }
 
-export function KpiBar({ health, leaderboard, corpusStats, loading }: KpiBarProps) {
+export function KpiBar({ health, leaderboard, corpusStats }: KpiBarProps) {
   const isLive = health?.mode === 'live';
-  const kpis = leaderboard?.kpis;
 
   const totalDocs = corpusStats?.total_documents ?? health?.corpus_docs;
   const totalQueries = corpusStats?.total_queries ?? health?.golden_queries;
@@ -37,7 +36,7 @@ export function KpiBar({ health, leaderboard, corpusStats, loading }: KpiBarProp
                 )}
               </div>
               <p className="text-xs text-[#71717A] truncate">
-                5-Engine RAG Architecture Arena &amp; Automated Failure-Mode Autopsy Lab
+                RAG retrieval benchmark on public data, plus a synthetic failure-mode lab
               </p>
             </div>
           </div>
@@ -46,10 +45,16 @@ export function KpiBar({ health, leaderboard, corpusStats, loading }: KpiBarProp
             {/* Section jump links */}
             <nav className="hidden xl:flex items-center gap-1 mr-2 text-xs text-[#A1A1AA]">
               <a
-                href="#arena"
+                href="#public-data"
                 className="px-2.5 py-1 rounded-md hover:bg-[#18181B] hover:text-[#F4F4F5] transition-colors"
               >
-                Arena
+                Public data
+              </a>
+              <a
+                href="#stress-test"
+                className="px-2.5 py-1 rounded-md hover:bg-[#18181B] hover:text-[#F4F4F5] transition-colors"
+              >
+                Stress test
               </a>
               <a
                 href="#query-lab"
@@ -76,7 +81,7 @@ export function KpiBar({ health, leaderboard, corpusStats, loading }: KpiBarProp
               <Database className="w-3.5 h-3.5 text-[#38BDF8]" strokeWidth={1.6} />
               {totalDocs !== undefined && totalQueries !== undefined ? (
                 <span>
-                  {totalDocs} Docs · {totalQueries} Queries
+                  Synthetic: {totalDocs} docs · {totalQueries} queries
                 </span>
               ) : (
                 <span className="text-[#71717A]">Loading corpus…</span>
@@ -107,7 +112,63 @@ export function KpiBar({ health, leaderboard, corpusStats, loading }: KpiBarProp
           </div>
         </div>
 
-        {/* Single-Row 5-KPI Bar */}
+      </div>
+    </header>
+  );
+}
+
+interface KpiCardProps {
+  label: string;
+  value: string | null;
+  sub: string;
+  icon: React.ReactNode;
+  accent: 'emerald' | 'rose' | 'indigo' | 'sky' | 'neutral';
+  loading: boolean;
+}
+
+function KpiCard({ label, value, sub, icon, accent, loading }: KpiCardProps) {
+  const valueColor =
+    accent === 'emerald'
+      ? 'text-[#10B981]'
+      : accent === 'rose'
+        ? 'text-[#F43F5E]'
+        : accent === 'indigo'
+          ? 'text-[#A5B4FC]'
+          : accent === 'sky'
+            ? 'text-[#38BDF8]'
+            : 'text-[#F4F4F5]';
+
+  return (
+    <div className="obsidian-card px-3.5 py-3 flex flex-col justify-between gap-1.5 hover:border-[#27272A] transition-colors">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-medium uppercase tracking-wider text-[#A1A1AA]">
+          {label}
+        </span>
+        {icon}
+      </div>
+      {value !== null ? (
+        <div className={`text-xl font-semibold tracking-tight tabular-nums ${valueColor}`}>
+          {value}
+        </div>
+      ) : loading ? (
+        <div className="h-7 w-24 rounded bg-[#18181B] animate-pulse" />
+      ) : (
+        <div className="text-sm text-[#71717A]">Unavailable</div>
+      )}
+      <div className="text-[11px] text-[#71717A] truncate">{sub}</div>
+    </div>
+  );
+}
+
+interface SyntheticKpisProps {
+  leaderboard: LeaderboardResponse | null;
+  loading: boolean;
+}
+
+/** Headline numbers from the self-generated stress test (shown inside that section only). */
+export function SyntheticKpis({ leaderboard, loading }: SyntheticKpisProps) {
+  const kpis = leaderboard?.kpis;
+  return (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <KpiCard
             label="Top Recall@5"
@@ -158,50 +219,5 @@ export function KpiBar({ health, leaderboard, corpusStats, loading }: KpiBarProp
             loading={loading}
           />
         </div>
-      </div>
-    </header>
-  );
-}
-
-interface KpiCardProps {
-  label: string;
-  value: string | null;
-  sub: string;
-  icon: React.ReactNode;
-  accent: 'emerald' | 'rose' | 'indigo' | 'sky' | 'neutral';
-  loading: boolean;
-}
-
-function KpiCard({ label, value, sub, icon, accent, loading }: KpiCardProps) {
-  const valueColor =
-    accent === 'emerald'
-      ? 'text-[#10B981]'
-      : accent === 'rose'
-        ? 'text-[#F43F5E]'
-        : accent === 'indigo'
-          ? 'text-[#A5B4FC]'
-          : accent === 'sky'
-            ? 'text-[#38BDF8]'
-            : 'text-[#F4F4F5]';
-
-  return (
-    <div className="obsidian-card px-3.5 py-3 flex flex-col justify-between gap-1.5 hover:border-[#27272A] transition-colors">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-medium uppercase tracking-wider text-[#A1A1AA]">
-          {label}
-        </span>
-        {icon}
-      </div>
-      {value !== null ? (
-        <div className={`text-xl font-semibold tracking-tight tabular-nums ${valueColor}`}>
-          {value}
-        </div>
-      ) : loading ? (
-        <div className="h-7 w-24 rounded bg-[#18181B] animate-pulse" />
-      ) : (
-        <div className="text-sm text-[#71717A]">Unavailable</div>
-      )}
-      <div className="text-[11px] text-[#71717A] truncate">{sub}</div>
-    </div>
   );
 }
