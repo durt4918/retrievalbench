@@ -6,9 +6,11 @@ adapter fills the fields neutrally: every doc is one passage, version "v1", stat
 active, service "public". Engines that lean on version or service signals therefore get
 no help from them here, which is the point: this measures how the engines generalize.
 
-An engine returns chunks; a chunk maps back to its source doc. A doc's score is the
-best rank any of its chunks reached. The engines run with the same default v4 config the
-synthetic benchmark uses, with no tuning on the public test queries.
+Each doc's content is ``title + "\n" + text``, exactly what the baselines index, so no
+engine is missing the title. An engine returns chunks; a chunk maps back to its source
+doc. A doc's score is the best rank any of its chunks reached. The engines run with the
+same default v4 config the synthetic benchmark uses, with no tuning on the public test
+queries.
 """
 
 from __future__ import annotations
@@ -25,7 +27,8 @@ from packages.realbench.retrievers import Run, TimedRun
 def to_documents(ds: RetrievalDataset) -> list[Document]:
     docs: list[Document] = []
     for doc_id, doc in ds.corpus.items():
-        text = doc["text"].strip() or doc.get("title", "").strip() or "(empty)"
+        # Same text the baselines index (title + body), so the comparison is like for like.
+        text = ds.doc_text(doc_id).strip() or "(empty)"
         title = doc.get("title", "").strip() or doc_id
         passage = PassageSpan(
             passage_id=f"{doc_id}#p1",

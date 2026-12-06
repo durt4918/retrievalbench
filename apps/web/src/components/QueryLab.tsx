@@ -71,7 +71,7 @@ function computeClientDiff(left: RetrievalTrace, right: RetrievalTrace): DiffSum
   const leftLabel = ENGINE_LABELS[left.engine_id];
   const rightLabel = ENGINE_LABELS[right.engine_id];
   const isGolden = Boolean(left.query_id || right.query_id);
-  const faithLabel = isGolden ? 'golden faithfulness' : 'extractive faithfulness';
+  const faithLabel = isGolden ? 'golden fact coverage' : 'extractive fact coverage';
   let summaryText = `${rightLabel} retrieved ${rightDocs.length} unique doc(s) vs ${leftLabel} ${leftDocs.length} unique doc(s) (${rightOnlyDocIds.length} recovered); ${faithLabel} ${(left.faithfulness_score * 100).toFixed(0)}%\u00A0→\u00A0${(right.faithfulness_score * 100).toFixed(0)}%.`;
   if (right.abstained && !left.abstained) {
     summaryText = `${rightLabel} safely abstained (confidence ${(right.top_confidence * 100).toFixed(0)}%) while ${leftLabel} emitted ${left.hits.length} ungrounded hit(s).`;
@@ -619,12 +619,12 @@ function TracePane({ title, trace, otherDocIds, side }: TracePaneProps) {
           <span
             title={
               isGoldenQuery
-                ? 'Golden required-facts faithfulness (matches benchmark & autopsy evaluation)'
+                ? 'Share of required facts found in the retrieved text (same metric as the stress-test tables)'
                 : 'Extractive claim grounding against retrieved chunks (custom free-text query)'
             }
             className={`px-2 py-0.5 rounded border ${faithBadgeTone}`}
           >
-            {isGoldenQuery ? 'Faith' : 'Extractive Faith'}{' '}
+            {isGoldenQuery ? 'Fact coverage' : 'Extractive coverage'}{' '}
             {(trace.faithfulness_score * 100).toFixed(0)}% ({faithDetail})
           </span>
           <span className="px-2 py-0.5 rounded bg-[#111114] border border-white/[0.08] text-[#38BDF8]">

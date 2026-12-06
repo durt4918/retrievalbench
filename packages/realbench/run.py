@@ -75,9 +75,13 @@ def _save_top(dataset: str, system: str, run: R.Run, k: int = 20) -> None:
     path.write_text(json.dumps(runs))
 
 
-def run_dataset(name: str, skip_repo_engines: bool) -> dict:
+def run_dataset(name: str, skip_repo_engines: bool, skip_baselines: bool = False) -> dict:
     ds = load_dataset(name)
     print(f"\n== {name}: {len(ds.corpus)} docs, {len(ds.queries)} queries", flush=True)
+    if skip_baselines:
+        previous = json.loads((OUT_DIR / f"{name}.json").read_text())
+        systems = [s for s in previous["systems"] if s["kind"] == "baseline"]
+        return _finish(ds, name, systems, skip_repo_engines)
     systems: list[dict] = []
 
     b = R.bm25(ds)
@@ -97,7 +101,10 @@ def run_dataset(name: str, skip_repo_engines: bool) -> dict:
     systems.append(_system_entry("hybrid_then_crossencoder", "baseline", ds, rr))
     for s in systems:
         print(f"  {s['system']:28s} nDCG@10={s['metrics']['ndcg@10']:.4f}", flush=True)
+    return _finish(ds, name, systems, skip_repo_engines)
 
+
+def _finish(ds, name: str, systems: list[dict], skip_repo_engines: bool) -> dict:
     if not skip_repo_engines:
         for engine_id in EngineId:
             timed, abstained = run_repo_engine(ds, engine_id)
@@ -134,11 +141,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("datasets", nargs="+", choices=["scifact", "nfcorpus", "fiqa", "hotpotqa"])
     parser.add_argument("--skip-repo-engines", action="store_true")
+    parser.add_argument(
+        "--skip-baselines",
+        action="store_true",
+        help="reuse baseline entries from the existing artifact; rerun only repo engines",
+    )
     args = parser.parse_args()
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     for name in args.datasets:
-        result = run_dataset(name, args.skip_repo_engines)
+        result = run_dataset(name, args.skip_repo_engines, args.skip_baselines)
         path = OUT_DIR / f"{name}.json"
         path.write_text(json.dumps(result, indent=1))
         print(f"  wrote {path.relative_to(OUT_DIR.parents[2])}")
